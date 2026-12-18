@@ -1,38 +1,32 @@
-import os
-import requests
-from dotenv import load_dotenv
+from pathlib import Path
 import git
-import json
+import requests
+from config.config import GITHUB_TOKEN
 
-load_dotenv()
+HEADERS = {"Authorization": f"token {GITHUB_TOKEN}"} if GITHUB_TOKEN else {}
 
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
-
-def get_pr_diff(repo_url, pr_number):
-    headers = {"Authorization": f"token {GITHUB_TOKEN}"}
-    url = f"https://api.github.com/repos/{repo_url}/pulls/{pr_number}/commits"
-    response = requests.get(url, headers=headers)
-    if response.status_code == 200:
-        return response.json()
-    else:
-        raise Exception(f"Failed to fetch PR diff: {response.text}")
-
-def clone_repo(repo_url, clone_dir):
-    repo = git.Repo.clone_from(repo_url, clone_dir)
-    return repo
-
-def parse_diff(diff):
-    # Extract file changes (simplified example)
+def get_pr_files(repo_slug: str, pr_number: int) -> list[dict]:
+    url = f"https://api.github.com/repos/{repo_slug}/pulls/{pr_number}/files"
     files = []
-    for line in diff.splitlines():
-        if line.startswith("diff --git"):
-            file_path = line.split()[2]
-            files.append(file_path)
-    return files
+    page = 1
+    while True:
+        response = requests.get(url, headers=HEADERS, timeout=30,
+                                params={"per_page": 100, "page": page})
+        response.raise_for_status()
+        for item in response.json():
+            files.append({"filename": item["filename"], "status": item["status"],
+                          "patch": item.get("patch") or ""})
+        if "next" not in response.links:
+            return files
+        page += 1
 
-if __name__ == "__main__":
-    repo_url = "owner/repo"  # Replace with actual repo
-    pr_number = 123  # Replace with actual PR number
-    diff = get_pr_diff(repo_url, pr_number)
-    files = parse_diff(diff)
-    print("Files changed:", files)
+def sync_repo(repo_slug: str, base_dir: str = "data/repos") -> Path:
+    target_dir = Path(base_dir) / repo_slug.replace("/", "__")
+    repo_url = f"https://github.com/{repo_slug}.git"
+    if target_dir.exists():
+        repo = git.Repo(target_dir)
+        repo.remotes.origin.pull()
+    else:
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        git.Repo.clone_from(repo_url, target_dir)
+    return target_dir

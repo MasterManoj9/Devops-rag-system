@@ -1,0 +1,165 @@
+import hashlib
+import json
+import os
+import re
+import secrets
+from src.api.auth import require_reviewer, require_senior
+from src.storage import db
+from src.api.webhook import router
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
+
+import requests
+from fastapi import FastAPI, Depends, Header, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StrictInt
+
+from src.integrations.github_publisher import publish_pr_review
+
+ROOT = Path(os.getenv("REVIEW_DATA_DIR", "data"))
+REVIEWS_DIR = ROOT / "reviews"
+METRICS_PATH = ROOT / "metrics/runs.jsonl"
+STATIC_DIR = Path(__file__).parent / "static"
+app = FastAPI(title="DevOps RAG Approval Queue")
+app.include_router(router)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+lock = Lock()
+
+
+@app.middleware("http")
+async def browser_guard(request: Request, call_next):
+    if request.method == "POST":
+        origin = request.headers.get("origin")
+        if origin and origin != str(request.base_url).rstrip("/"):
+            return JSONResponse({"detail": "Cross-origin write rejected"}, 403)
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            return JSONResponse({"detail": "Expected JSON"}, 415)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+class ApprovalPayload(BaseModel):
+    approved_indices: list[StrictInt] = Field(default_factory=list)
+    draft_id: str | None = None
+    repo: str | None = None
+    publish: bool = False
+
+
+@app.get("/")
+def serve_ui():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+def approved_path(pr):
+    return REVIEWS_DIR / f"pr_{pr}_approved.json"
+
+
+@app.get("/api/reviews/{pr_number}")
+def get_review(pr_number: int):
+    path = REVIEWS_DIR / f"pr_{pr_number}_draft.json"
+    try:
+        raw = path.read_bytes()
+        data = json.loads(raw)
+    except FileNotFoundError:
+        raise HTTPException(404, "Draft not found")
+    except ValueError:
+        raise HTTPException(422, "Invalid draft JSON")
+    if (not isinstance(data, dict) or not isinstance(data.get("impact", {}), dict)
+            or not isinstance(data.get("comments", []), list)
+            or not all(isinstance(c, dict) for c in data.get("comments", []))):
+        raise HTTPException(422, "Invalid draft format")
+    data["draft_id"] = hashlib.sha256(raw).hexdigest()
+    data["pr_number"] = pr_number
+    return data
+
+
+def senior_required(impact):
+    return bool(impact.get("require_manual_approval") or impact.get("risk_level") in ("HIGH", "CRITICAL"))
+
+
+@app.get("/api/reviews")
+def list_reviews():
+    items = []
+    for path in sorted(REVIEWS_DIR.glob("pr_*_draft.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        match = re.fullmatch(r"pr_(\d+)_draft.json", path.name)
+        if not match:
+            continue
+        pr = int(match[1])
+        try:
+            data = get_review(pr)
+        except HTTPException:
+            items.append({"pr_number": pr, "error": "Unreadable draft"})
+            continue
+        impact = data.get("impact", {})
+        saved = approved_path(pr)
+        current = db.approved(pr, data["draft_id"])
+        items.append(dict(pr_number=pr, repo=data.get("repo"), summary=data.get("summary", ""),
+                          risk_level=impact.get("risk_level", "UNKNOWN"),
+                          impact_score=impact.get("impact_score", 0),
+                          require_manual_approval=senior_required(impact),
+                          comment_count=len(data.get("comments", [])),
+                          has_approved_file=saved.exists(), approved=current))
+    return items
+
+
+@app.post("/api/reviews/{pr_number}/approve")
+def approve_review(pr_number: int, payload: ApprovalPayload, user: dict = Depends(require_reviewer),
+                   x_publish_token: str = Header("")):
+    with lock:
+        draft = get_review(pr_number)
+        if payload.draft_id and payload.draft_id != draft["draft_id"]:
+            raise HTTPException(409, "Draft changed. Refresh before signing.")
+        name = user["name"]
+        indices = payload.approved_indices
+        comments = draft.get("comments", [])
+        if len(set(indices)) != len(indices) or any(
+                i < 0 or i >= len(comments) for i in indices):
+            raise HTTPException(422, "Check reviewer name and selected findings")
+        impact = draft.get("impact", {})
+        senior = senior_required(impact)
+        if senior:
+            require_senior(user)
+        repo = draft.get("repo")
+        if payload.publish:
+            if not payload.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", payload.repo) or payload.repo != repo:
+                raise HTTPException(400, "Repository must match the draft")
+            token = os.getenv("DASHBOARD_PUBLISH_TOKEN")
+            if not token or not secrets.compare_digest(x_publish_token.encode(), token.encode()):
+                raise HTTPException(403, "Publishing disabled or invalid authorization")
+        result = dict(pr_number=pr_number, repo=repo, draft_id=draft["draft_id"],
+                      approved_at=datetime.now(timezone.utc).isoformat(),
+                      approved_by=name, role=user["role"], identity_verified=True,
+                      senior_reviewer=name if senior else None, impact=impact,
+                      summary=draft.get("summary", ""), approved_indices=indices,
+                      approved_comments=[comments[i] for i in indices],
+                      suggested_tests=draft.get("suggested_tests", []))
+        key = db.save_approval(result)
+        if db.export_enabled():
+            path = approved_path(pr_number)
+            if path.exists():
+                prior = path.read_bytes()
+                archive = path.with_name(f"{path.stem}_{hashlib.sha256(prior).hexdigest()}.json")
+                if not archive.exists():
+                    archive.write_bytes(prior)
+            with NamedTemporaryFile("w", dir=REVIEWS_DIR, encoding="utf-8", delete=False) as tmp:
+                json.dump(result, tmp, indent=2)
+            Path(tmp.name).replace(path)
+        url = None
+        if payload.publish:
+            try:
+                response = publish_pr_review(repo, pr_number, result, dry_run=False, confirmed=True)
+                url = response["html_url"]
+                db.mark_published(key, url)
+            except (requests.RequestException, RuntimeError, KeyError, TypeError, ValueError):
+                raise HTTPException(502, "Approval saved. Check GitHub before retrying publication.")
+        return dict(status="approved", approved_count=len(indices), approval_id=key, saved_to=str(db.DB_PATH), published_url=url)
+
+
+@app.get("/api/metrics")
+def get_metrics():
+    return db.recent_runs()

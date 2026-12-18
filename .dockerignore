@@ -1,0 +1,9 @@
+**
+!requirements*.txt
+!src/
+!src/**
+!config/
+!config/config.py
+**/__pycache__/
+**/*.pyc
+**/*.env

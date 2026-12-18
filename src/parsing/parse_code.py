@@ -1,21 +1,25 @@
 import ast
-import os
+from pathlib import Path
 
-def parse_python_file(file_path):
-    with open(file_path, "r") as f:
-        code = f.read()
-    tree = ast.parse(code)
-    return tree
+def extract_code_chunks(file_path: Path, repo_root: Path) -> list[dict]:
+    source = file_path.read_text(encoding="utf-8", errors="ignore")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    rel_path = file_path.relative_to(repo_root).as_posix()
+    chunks = []
 
-def extract_function_names(tree):
-    names = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
-            names.append(node.name)
-    return names
-
-if __name__ == "__main__":
-    file_path = "data/sample.py"  # Replace with actual file path
-    tree = parse_python_file(file_path)
-    functions = extract_function_names(tree)
-    print("Functions found:", functions)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            segment = ast.get_source_segment(source, node)
+            if segment:
+                chunks.append({
+                    "file_path": rel_path,
+                    "symbol": node.name,
+                    "type": type(node).__name__,
+                    "start_line": node.lineno,
+                    "end_line": node.end_lineno,
+                    "code": segment,
+                })
+    return chunks

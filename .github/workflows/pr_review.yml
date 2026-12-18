@@ -1,0 +1,74 @@
+name: DevOps RAG PR Review
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  analyze-pr:
+    needs: pytest
+    if: github.event_name == 'pull_request' && vars.ENABLE_CLOUD_REVIEW == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore repository index
+        uses: actions/cache@v4
+        with:
+          path: data/indexes
+          key: index-v1-${{ hashFiles('src/parsing/**', 'src/rag/**', 'requirements.txt') }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: |
+            index-v1-${{ hashFiles('src/parsing/**', 'src/rag/**', 'requirements.txt') }}-
+
+      - name: Generate review draft
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPORT_JSON: "1"
+          LLM_PROVIDER: openai_compat
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          test -n "$LLM_BASE_URL" && test -n "$LLM_MODEL" && test -n "$LLM_API_KEY" || { echo "Configure LLM_BASE_URL, LLM_MODEL and LLM_API_KEY"; exit 1; }
+          python -m src.main --repo "${{ github.repository }}" --pr "${{ github.event.pull_request.number }}" --ci
+
+      - name: Upload draft and metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-${{ github.event.pull_request.number }}-review-draft
+          path: |
+            data/reviews/
+            data/metrics/runs.jsonl

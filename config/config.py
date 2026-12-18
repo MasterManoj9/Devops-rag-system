@@ -1,6 +1,10 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()  # Load environment variables from .env
+ENV_PATH = Path(__file__).resolve().parent / "config.env"
+load_dotenv(dotenv_path=ENV_PATH)
 
-GITHUB_TOKEN = os.getenv("token")
+load_dotenv(ENV_PATH.with_name("phase7.env"))
+
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")

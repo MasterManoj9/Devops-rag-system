@@ -1,24 +1,95 @@
-from src.ingestion.ingest_github import get_pr_diff, parse_diff
-from src.parsing.parse_code import parse_python_file, extract_function_names
-from src.rag.setup_rag import build_rag_index
+import argparse
+import json
+import os
+import time
+from types import SimpleNamespace
+from src.rag.embeddings import release_embedding_worker
+from pathlib import Path
+from src.ingestion.ingest_github import get_pr_files, sync_repo
+from src.storage import db
+from src.parsing.treesitter_parser import extract_multilang_chunks
+from src.parsing.impact_scorer import score_pr_impact
+from src.monitoring.metrics import log_review_run
+from src.security.secret_scan import scan_pr_secrets
+from src.review.reviewer import generate_pr_review
+from src.review.approval import human_approval_gate
+from src.integrations.github_publisher import publish_pr_review
+
+if __name__ != "__mp_main__":
+    from src.rag.pr_context import build_pr_context
+    from src.rag.incremental_index import sync_incremental_index
+
 
 def main():
-    repo_url = "owner/repo"
-    pr_number = 123
-    diff = get_pr_diff(repo_url, pr_number)
-    files = parse_diff(diff)
+    parser = argparse.ArgumentParser(description="Codebase-Aware DevOps PR Reviewer")
+    parser.add_argument("--repo", required=True, help="GitHub repo slug (owner/repo)")
+    parser.add_argument("--pr", type=int, required=True, help="Pull Request number")
+    parser.add_argument("--model", default="qwen3:8b", help="Local Ollama model name")
+    parser.add_argument("--publish", action="store_true", help="Post approved review to GitHub")
+    parser.add_argument("--ci", action="store_true", help="Non-interactive mode (saves draft without prompting)")
+    args = parser.parse_args()
 
-    # Parse code from changed files
-    code_snippets = []
-    for file in files:
-        if file.endswith(".py"):
-            tree = parse_python_file(file)
-            functions = extract_function_names(tree)
-            code_snippets.extend([f"Function {func} defined" for func in functions])
+    if args.ci and args.publish:
+        parser.error("--ci produces drafts only")
+    return run_pipeline(args)
 
-    # Build RAG index
-    rag_index = build_rag_index(code_snippets)
-    print("RAG index ready for analysis!")
+
+def run_pipeline_ci(repo_slug, pr_number):
+    return run_pipeline(SimpleNamespace(repo=repo_slug, pr=pr_number, ci=True,
+                                       publish=False, model="qwen3:8b"))
+
+
+def run_pipeline(args):
+    start = time.perf_counter()
+    provider = os.getenv("LLM_PROVIDER", "ollama").lower()
+    model = args.model
+    if provider == "openai_compat":
+        model = os.getenv("LLM_MODEL") or model
+    changed = total = hits = 0
+    approved = None
+    status = "failed"
+    try:
+        repo_dir = sync_repo(args.repo)
+        pr_files = get_pr_files(args.repo, args.pr)
+        index = db.ROOT / ("index" if args.repo == "pallets/flask" else
+                           "index-redux" if args.repo == "reduxjs/redux" else
+                           "indexes/" + args.repo.replace("/", "__"))
+        changed, _ = sync_incremental_index(repo_dir, extract_multilang_chunks, index_dir=index)
+        findings = scan_pr_secrets(pr_files)
+        hits = len(findings)
+        contexts = build_pr_context(pr_files, index_dir=index)
+        release_embedding_worker()
+        impact = score_pr_impact(contexts)
+        review = generate_pr_review(contexts, model_name=model, impact=impact)
+        review["repo"] = args.repo
+        review["impact"] = impact
+        review["comments"] = findings + review["comments"]
+        total = len(review["comments"])
+        if args.ci:
+            draft_path = db.ROOT / "reviews" / f"pr_{args.pr}_draft.json"
+            draft_path.parent.mkdir(parents=True, exist_ok=True)
+            import tempfile
+            with tempfile.NamedTemporaryFile("w", dir=draft_path.parent, delete=False, encoding="utf8") as tmp:
+                json.dump(review, tmp, indent=2)
+            Path(tmp.name).replace(draft_path)
+            print(f"CI draft saved to {draft_path}")
+            status = "draft"
+            return
+
+        result = human_approval_gate(review, args.pr)
+        if result is None:
+            status = "pending_senior_review"
+            return
+        approved = len(result["approved_comments"])
+        posted = publish_pr_review(args.repo, args.pr, result, dry_run=not args.publish)
+        if posted:
+            db.mark_published(result["approval_id"], posted["html_url"])
+        status = "published" if posted else "reviewed"
+    finally:
+        release_embedding_worker()
+        log_review_run(args.repo, args.pr, model, time.perf_counter() - start,
+                       changed, total, approved, hits, provider, status)
+
 
 if __name__ == "__main__":
     main()
