@@ -1,4 +1,4 @@
-"""Server-assigned reviewer roles, opaque credentials or expiring HMAC-signed tokens."""
+"""Issue expiring reviewer credentials and enforce senior reviewer access."""
 import argparse
 import base64
 import hashlib
