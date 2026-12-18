@@ -1,3 +1,4 @@
+"""Serve the local review queue and persist verified approval decisions."""
 import hashlib
 import json
 import os

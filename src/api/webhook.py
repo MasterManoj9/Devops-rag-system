@@ -1,3 +1,4 @@
+"""Verify signed GitHub deliveries and queue draft-only pull request analysis."""
 import hashlib
 import hmac
 import json
