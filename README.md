@@ -1,12 +1,12 @@
 # DevOps RAG PR reviewer
 
+**[Open the live dashboard](https://review-desk-production-0177e002.up.railway.app/)** | Reviewer token required | [Access and deployment](docs/advanced.md#deployment)
+
 Review GitHub pull requests against a local checkout. Tree-sitter extracts Python, JavaScript, TypeScript and TSX symbols and call sites. BM25 and FAISS combine identifier matches and BGE semantic search to retrieve related code and tests. A model drafts a review for human approval.
 
 [Download the 67-second release demo](docs/release-demo.mp4) · [Demo PR](https://github.com/MasterManoj9/Devops-rag-system/pull/1) · [CI runs](https://github.com/MasterManoj9/Devops-rag-system/actions) · [Quick start](#run-locally)
 
 ![Review queue showing a critical Flask draft, affected files and suggested fixes](docs/dashboard.png)
-
-[Hosted review desk](https://review-desk-production-0177e002.up.railway.app) · [Access and deployment](docs/advanced.md#deployment)
 
 The hosted queue requires a reviewer token. It contains a labeled demo with illustrative results. Run analysis locally, inspect the draft and transfer it to the desk for approval. The hosted instance runs on a Railway trial and may become unavailable when credits expire.
 
