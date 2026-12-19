@@ -189,6 +189,7 @@ class ImportDraft(BaseModel):
     comments: list[dict]
     impact: dict
     analysis: dict | None = None
+    suggested_tests: list[str | dict] = Field(default_factory=list)
     agents: list[dict] = Field(default_factory=list)
 
 

@@ -170,9 +170,11 @@ def test_architecture_publish_gate(client):
 
 def test_private_import(client,monkeypatch):
     data = client.get(DRAFT).json()
+    data["suggested_tests"] = ["Check input"]
     assert client.post("/api/import/5",json=data).status_code == 404
     monkeypatch.setenv("WEB_ONLY","1")
     assert client.post("/api/import/5",json=data).status_code == 200
+    assert client.get("/api/reviews/5").json()["suggested_tests"] == ["Check input"]
     assert client.get("/api/reviews/5").json()["summary"] == "Test"
     assert client.post("/api/import/5",json=dict(data,repo="example/test")).status_code == 409
     assert client.post(SAVE,json=dict(FORM,publish=True)).status_code == 403
