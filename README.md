@@ -2,20 +2,51 @@
 
 Review GitHub pull requests against a local checkout. Tree-sitter extracts Python, JavaScript, TypeScript and TSX symbols and call sites. BM25 and FAISS combine identifier matches and BGE semantic search to retrieve related code and tests. A model drafts a review for human approval.
 
+[Download the 67-second release demo](docs/release-demo.mp4) · [Demo PR](https://github.com/MasterManoj9/Devops-rag-system/pull/1) · [CI runs](https://github.com/MasterManoj9/Devops-rag-system/actions) · [Quick start](#run-locally)
+
+![Review queue showing a critical Flask draft, affected files and suggested fixes](docs/dashboard.png)
+
 ## Results at a glance
 
 | Evaluation | Dense Hit@5 / MRR@5 | Hybrid Hit@5 / MRR@5 |
 | --- | --- | --- |
-| Flask ? Python ? 10 hold-out questions | 80% / 0.583 | **100% / 0.783** |
-| Redux ? TypeScript ? 10 questions | 80% / 0.500 | **100% / 0.767** |
+| Flask · Python · 10 hold-out questions | 80% / 0.583 | **100% / 0.783** |
+| Redux · TypeScript · 10 questions | 80% / 0.500 | **100% / 0.767** |
 
-- **Redux indexing** went from 34.31 s to 0.083 s on an unchanged checkout (130 files, 285 symbols, approximately 415? faster).
-- **Flask PR #6176** took 325.91 s initially and 47.21 s on repeat with local Qwen3 8B (6.9? faster, 85.5% less time).
+- **Redux indexing** went from 34.31 s to 0.083 s on an unchanged checkout (130 files, 285 symbols, approximately 415× faster).
+- **Flask PR #6176** took 325.91 s initially and 47.21 s on repeat with local Qwen3 8B (6.9× faster, 85.5% less time).
 - **30 tests passed** on Windows and Docker, including role enforcement and HMAC-SHA256 webhook checks.
 
 These small retrieval sets measure whether the right definition appears in the first five results. Review quality still requires human judgment.
 
+## How a review works
+
+A developer opens a pull request. The reviewer finds definitions, callers and tests that can explain the change. It drafts suggestions and leaves the final decision to a reviewer.
+
+~~~mermaid
+flowchart LR
+    A[GitHub pull request] --> B{Valid webhook signature?}
+    B -->|No| C[Reject request]
+    B -->|Yes| D[Fetch files and sync checkout]
+    E[Local CLI] --> D
+    D --> F[Tree-sitter and SHA-256 cache]
+    F --> G[BM25 and FAISS retrieval]
+    F --> H[Call graph and impact score]
+    D --> I[Scan added lines for secrets]
+    G --> J[Model review]
+    H --> J
+    I --> K[Draft queue]
+    J --> K
+~~~
+
 ## Run locally
+
+Start with a public repository. You need Git, Python 3.11 and Ollama. The first run needs internet access for dependencies, model weights and GitHub. Allow several GB for the models. No cloud model key is required.
+
+~~~powershell
+git clone https://github.com/MasterManoj9/Devops-rag-system.git
+cd Devops-rag-system
+~~~
 
 Use Python 3.11, Git and a running Ollama server. From the project folder in PowerShell, skip the first command if a venv already exists.
 
@@ -24,6 +55,39 @@ Use Python 3.11, Git and a running Ollama server. From the project folder in Pow
     ollama pull qwen3:8b
     .\venv\Scripts\python.exe -m src.main --repo pallets/flask --pr 6176 --ci
     .\venv\Scripts\python.exe -m pytest -q
+
+### Open the dashboard
+
+In the same PowerShell session, create a local signing key once. Skip key creation if you already configured credentials. The exclusive file mode protects existing keys.
+
+~~~powershell
+.\venv\Scripts\python.exe -c "import secrets; open('config/phase7.env','x').write('REVIEWER_SIGNING_KEY='+secrets.token_hex(32)+'\nGITHUB_WEBHOOK_SECRET='+secrets.token_hex(32)+'\n')"
+.\venv\Scripts\python.exe -m src.api.auth "Local reviewer" senior
+.\venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8001
+~~~
+
+Copy the token printed by the second command privately. Visit [the dashboard](http://127.0.0.1:8001). On macOS or Linux use python3.11 -m venv venv and replace the Windows Python path with ./venv/bin/python.
+
+1. Filter by **Pending** or search for a PR number. Choose the Flask draft.
+2. Expand the risk explanation and compare each finding to the actual diff. Use **Select all** only if all findings are relevant.
+3. Review the suggested tests. Confirm senior review when required and paste the token into the password field.
+4. Choose **Save approved review**. Check **Approved** to confirm it was saved. **Run history** shows pipeline performance.
+5. To try another PR, run the CLI in a second terminal with a different --repo and --pr, then refresh the dashboard.
+
+~~~mermaid
+flowchart TD
+    A[Select findings] --> B{Valid reviewer token?}
+    B -->|No| C[Reject sign-off]
+    B -->|Yes| D{High or critical risk?}
+    D -->|Yes| E{Senior role?}
+    E -->|No| C
+    E -->|Yes| F[Save verified approval in SQLite]
+    D -->|No| F
+    F --> G[Dashboard shows Approved]
+    F --> H[Optional authorized GitHub publication]
+~~~
+
+### Runtime options
 
 The first run downloads BAAI/bge-base-en-v1.5 if needed. With weights cached, set HF_HUB_OFFLINE=1 to skip Hub checks. Use OLLAMA_HOST for a custom server and --model to override qwen3:8b.
 
@@ -45,7 +109,7 @@ Each run writes a record to data/devops_rag.db. Latency includes interactive wai
 
 The index represents the cloned default branch. Diffs supply PR changes. Caller matching uses names and can conflate unrelated functions. The reviewer limits serialized context to 12,000 characters. The local Ollama compatibility endpoint on port 11434 uses a shorter 6,500-character prompt and JSON schema output. Inspect the draft before publishing.
 
-## Phase 5 retrieval benchmark
+## Flask retrieval benchmark
 
 After indexing pallets/flask, run the following command from the project root.
 
@@ -75,7 +139,7 @@ For each PR, the reviewer adds two points per distinct dependent file, half a po
 
 The model receives the computed impact before the diff. CI writes the impact into the draft without approving it. Interactive review requires a valid reviewer token. A blank token defers approval. The server verifies the senior role for HIGH and CRITICAL risk.
 
-## Phase 6 approval dashboard
+## Dashboard reference
 
 Install requirements.txt in a clean Python 3.11 environment for both the web server and webhook analysis. From the project root run
 
@@ -122,7 +186,7 @@ Run the same evaluation command from Phase 5. Ten new questions with distinct ta
 
 Hybrid retrieved 10 of 10 hold-out targets within five results. Dense retrieved 8. This small test measures retrieval on the same Flask checkout. It does not establish review accuracy or performance across other repositories.
 
-## Phase 7 credentials, webhooks and persistence
+## Credentials, webhooks and persistence
 
 Set REVIEWER_SIGNING_KEY and GITHUB_WEBHOOK_SECRET to independent, random secrets in the server environment or ignored config/phase7.env. Generate each with Python secrets.token_hex(32). Restart the server after changing keys. Keep signing-key access limited to administrators. To issue an eight-hour token, run the following locally as an administrator and share the output only with the named reviewer.
 
@@ -149,3 +213,18 @@ On this Windows machine the initial sync took 34.31034 seconds for 130 files and
     .\venv\Scripts\python.exe -m src.eval.evaluate_redux
 
 Use a fresh data/index-redux directory for a cold run. Existing caches make the first timing warm.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Empty queue | Run the CLI with --ci from the same directory as the server, then refresh. |
+| HTTP 401 or 403 | Check token expiry, signing key and senior role. Restart after changing server secrets. |
+| HTTP 409 | The draft changed. Refresh and inspect the new findings before signing. |
+| Ollama connection error | Start Ollama and check ollama list for qwen3:8b. |
+| Webhook accepted but no draft | Check server logs and the deliveries table. A queued event can still fail during analysis. |
+| Port 8001 occupied | Choose another --port and use that port in your browser. |
+
+## Portfolio summary
+
+Built a Python and FastAPI pull-request reviewer using hybrid BM25 and FAISS retrieval, signed GitHub webhooks and role-based approvals. Retrieved the expected definition in the first five results on 20 of 20 Flask and Redux evaluation queries, compared with 16 of 20 for dense retrieval. Reduced unchanged Redux indexing from 34.31 seconds to 0.083 seconds.

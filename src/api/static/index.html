@@ -3,33 +3,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Review desk · DevOps RAG</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#0c1018;color:#e6ebf4;font:15px/1.55 system-ui,sans-serif}
-main,nav{width:min(1160px,93%);margin:auto}nav,header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-nav{padding:20px 0;border-bottom:1px solid #283142}header{padding:30px 0 20px}h1,h2,p{margin:0 0 10px}h1{font-size:30px;letter-spacing:-1px}h2{font-size:19px}
-small,.muted,th{color:#a2b1c8}small{font-size:13px}strong{font-weight:650}
-.logo{color:#6ee7ce;font:700 18px monospace;margin-right:10px}
-button,input{font:inherit;border-radius:8px;padding:10px 14px;border:1px solid #344256;background:#17202e;color:inherit}
-button{cursor:pointer;font-weight:600}button:hover,.active{border-color:#54d9c5;background:#173030}
-button:disabled{opacity:.55;cursor:wait}a{color:#81e3d4;text-decoration:none}
-.layout{display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;align-items:start}
-.panel,.pick{background:#141c28;border:1px solid #2b3649;border-radius:14px;padding:22px;overflow-wrap:anywhere}
-.pick{width:100%;text-align:left;margin-bottom:10px;padding:16px}.pick.active{border-color:#62d9c7;background:#152a30}
-.badge{font:700 12px monospace;letter-spacing:.5px;color:#ade1ff;background:#1b3955;border-radius:6px;display:inline-block;padding:6px 9px}
-.CRITICAL,.HIGH{color:#ffacb2;background:#49232f}.MEDIUM{color:#ffd684;background:#443620}.LOW{color:#83e7cc;background:#164038}
-.stats{display:flex;gap:22px;margin:16px 0;flex-wrap:wrap}.stats b{font-size:20px;margin-right:5px}
-.finding{display:flex;align-items:baseline;gap:12px;padding:16px 0;border-top:1px solid #30394b;cursor:pointer}
-input[type=checkbox]{accent-color:#64e0c6;width:18px;height:18px;flex:none}.finding p{margin:8px 0}.finding:has(:checked){background:#162a30}
-details{padding:14px 0}summary{cursor:pointer}form{border-top:1px solid #344256;padding-top:16px}
-#save{background:#70e4ca;color:#0b2625}#reviewer{background:#0c131d;max-width:100%}
-#runs{margin:24px auto 55px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:14px}
-th,td{padding:12px 14px;border-bottom:1px solid #293347}th{font-weight:500}#message{color:#88edd5;margin:12px 0}
-@media(max-width:760px){.layout{grid-template-columns:1fr}.panel{padding:16px}.stats{gap:12px}h1{font-size:25px}#save,#reviewer{width:100%}}
-</style>
-<nav><strong><span class="logo">&lt;/&gt;</span>DevOps RAG</strong><a href="#runs">Pipeline history</a></nav>
-<main>
-<header><div><h1>Approval queue</h1><small id="count">Loading drafts...</small></div><button id="refresh">Refresh</button></header>
-<div class="layout"><aside id="queue"></aside><section class="panel" id="detail">Loading?</section></div>
+<link rel="stylesheet" href="/static/desk.css">
+<body>
+<nav><div class="wrap row">
+<strong class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#58e2be"/><g fill="none" stroke="#062924" stroke-width="2"><circle cx="10" cy="9" r="2.5"/><circle cx="22" cy="9" r="2.5"/><circle cx="10" cy="23" r="2.5"/><path d="M10 12v8m12-8q0 5-12 5"/></g></svg>DevOps RAG</strong>
+<div class="links"><a href="#runs">Run history</a><a href="/docs">API docs</a><button id="guide">How to review</button></div></div></nav>
+<dialog id="help"><form method="dialog"><button style="float:right">Close</button></form>
+<h2>Review a pull request</h2><ol>
+<li>Pick a pending draft. Read the summary and compare each suggestion with the actual code change.</li>
+<li>Check the findings worth keeping. Leave unrelated ones unchecked. You can save a summary without findings.</li>
+<li>Enter a reviewer token issued by your administrator. High and critical changes need a senior token and confirmation.</li>
+<li>Save locally. This records your decision in SQLite. Publishing to GitHub is a separate action.</li>
+</ol><a href="https://github.com/MasterManoj9/Devops-rag-system#readme" target="_blank" rel="noopener">Setup and token instructions &#8599;</a></dialog>
+<main class="wrap">
+<header class="row"><div><h1>Approval queue</h1><span id="count">Loading drafts...</span></div><button id="refresh">&#8635; Refresh</button></header>
+<div class="layout"><aside><input id="search" type="search" aria-label="Search pull requests" placeholder="Search repository or PR number">
+<div id="filters"><button aria-pressed="true" data-filter="all">All</button><button aria-pressed="false" data-filter="pending">Pending</button><button aria-pressed="false" data-filter="approved">Approved</button></div>
+<div id="queue"></div><p id="empty" hidden>No matching drafts. Try another search or filter.</p></aside>
+<section class="panel" id="detail">Loading...</section></div>
 <section class="panel" id="runs"><h2>Recent pipeline runs</h2><small id="runInfo"></small>
 <table><thead><tr><th>Local time</th><th>Pull request</th><th>Model</th><th>Status</th><th>Latency</th><th>Reindexed</th><th>Approved</th></tr></thead><tbody id="history"></tbody></table></section>
 </main>
@@ -49,7 +40,23 @@ async function api(url,opts){
 function badge(level='UNKNOWN',score){
  return node('span',level+(score!=null?' · '+Number(score).toFixed(1):''),'badge '+level);
 }
-let selected,version=0;
+let selected,version=0,filter='all';
+el('guide').onclick=()=>el('help').showModal();
+function filterQueue(){
+ const query=el('search').value.trim().toLowerCase();
+ let visible=0;
+ for(const b of el('queue').children){
+  b.hidden=(filter!=='all'&&filter!==b.dataset.status)||!b.textContent.toLowerCase().includes(query);
+  if(!b.hidden)visible++;
+ }
+ el('empty').hidden=visible>0;
+}
+el('search').oninput=filterQueue;
+for(const b of el('filters').children)b.onclick=()=>{
+ filter=b.dataset.filter;
+ for(const button of el('filters').children)button.setAttribute('aria-pressed',String(button===b));
+ filterQueue();
+};
 async function queue(open=true){
  const items=await api('/api/reviews');
  el('count').textContent=items.length+' drafts · '+items.filter(i=>!i.approved&&!i.error).length+' pending';
@@ -57,17 +64,19 @@ async function queue(open=true){
  for(const item of items){
   const b=node('button',null,'pick'),r=node('div',null,'row');
   b.dataset.pr=item.pr_number;
+  b.dataset.status=item.approved?'approved':'pending';
   r.append(node('strong','#'+item.pr_number),badge(item.risk_level));
-  b.append(r,node('small',item.error||((item.repo||'')+' · '+item.comment_count+' findings')));
+  b.append(r,node('small',item.error||((item.repo?item.repo+' · ':'')+item.comment_count+(item.comment_count===1?' finding':' findings'))));
   b.append(node('div',item.approved?'✓ Approved':item.has_approved_file?'New draft · previous sign-off':'Pending review'));
   b.disabled=!!item.error;
-  b.onclick=()=>show(item.pr_number);
+  b.onclick=()=>show(item.pr_number).then(()=>{if(innerWidth<800)el('detail').scrollIntoView()});
   b.classList.toggle('active',selected===item.pr_number);
   el('queue').append(b);
  }
+ filterQueue();
  if(open){
   const valid=items.filter(i=>!i.error);
-  if(valid.length)await show(valid.find(i=>i.pr_number===selected)?.pr_number||valid[0].pr_number);
+  if(valid.length)await show(valid.find(i=>i.pr_number===selected)?.pr_number||valid.find(i=>!i.approved)?.pr_number||valid[0].pr_number);
   else el('detail').textContent='No readable drafts. Run a review with --ci to create one.';
  }
 }
@@ -89,10 +98,20 @@ async function show(pr){
   const group=node('div');group.append(node('b',value??'—'),node('small',label));stats.append(group);
  }
  box.append(stats);
+ const risk=node('details');
+ risk.append(node('summary',senior?'Senior sign-off required':'Standard review'),node('p','Risk measures potential impact. Each dependent file adds 2 points, each call adds 0.5 (up to 50 calls), and each critical file adds 5. Senior review starts at 15 points.'));
+ if(impact.critical_files_touched?.length)risk.append(node('code',impact.critical_files_touched.join(', ')));
+ box.append(risk);
+ const heading=node('div',null,'row');
+ heading.append(node('h3','Choose findings to keep'));
+ const toggle=node('button','Select all');
+ if(comments.length)heading.append(toggle);
+ box.append(heading,node('small',comments.length?'Leave a finding unchecked to skip it.':'No findings. You can still review the summary.'));
+
  for(const [i,c] of comments.entries()){
   const l=node('label',null,'finding'),chk=node('input'),body=node('div');
   chk.type='checkbox';chk.value=i;chk.className='chk';
-  body.append(badge(String(c.severity||'medium').toUpperCase()),node('strong','  '+(c.category||'general')+' · '+(c.file||'unknown')),node('p',c.issue||c.description||c.message),node('div',c.suggestion||c.fix,'muted'));
+  body.append(badge(String(c.severity||'medium').toUpperCase()),node('strong','  '+(c.category||'general')+' · '+(c.file||'unknown')),node('p',c.issue||c.description||c.message),node('div','Suggested fix  /  '+(c.suggestion||c.fix||'No fix supplied'),'muted'));
   l.append(chk,body);box.append(l);
  }
  if(d.suggested_tests?.length){
@@ -101,24 +120,29 @@ async function show(pr){
   box.append(details);
  }
  const form=node('form');
- form.innerHTML='<p id="selection"></p><label id="sign"><input type="checkbox" id="senior"> I confirm senior review of this high-risk change.</label><p class="muted">Unchecked findings are skipped. Your token verifies your identity and role. Approvals are saved locally. Nothing is posted to GitHub.</p><div class="row"><input type="password" autocomplete="off" id="reviewer" placeholder="Reviewer token" aria-label="Reviewer token" required minlength="2"><button id="save">Save approved review</button></div><div role="status" id="message"></div>';
+ form.innerHTML='<h3>Sign off</h3><p id="selection"></p><label id="sign"><input type="checkbox" id="senior"> I confirm senior review of this high-risk change.</label><p class="muted">Unchecked findings are skipped. Your token verifies your identity and role. Approvals are saved locally. Nothing is posted to GitHub.</p><div class="row"><input type="password" autocomplete="off" id="reviewer" placeholder="Paste your reviewer token" aria-label="Reviewer token" required minlength="2"><button id="save">Save approved review</button></div><div role="status" id="message"></div>';
  box.append(form);
  el('sign').hidden=!senior;el('senior').required=!!senior;
  const checked=()=>Array.from(box.querySelectorAll('.chk:checked'),c=>+c.value);
- const update=()=>{el('selection').textContent=checked().length+' of '+comments.length+' findings selected';el('message').textContent=''};
+ const update=()=>{toggle.textContent=checked().length===comments.length?'Clear all':'Select all';el('selection').textContent=checked().length+' of '+comments.length+' findings selected';el('message').textContent=''};
+ toggle.onclick=()=>{
+  const include=checked().length!==comments.length;
+  for(const c of box.querySelectorAll('.chk'))c.checked=include;
+  update();
+ };
  box.oninput=update;update();
  form.onsubmit=async e=>{
   e.preventDefault();
   const msg=el('message'),save=el('save'),reviewer=el('reviewer').value.trim(),indices=checked();
   if(reviewer.length<2){msg.textContent='Enter a reviewer token.';return}
   if(!indices.length&&comments.length&&!confirm('Skip all findings and save the summary?'))return;
-  save.disabled=true;
+  save.disabled=true;msg.className='';msg.textContent='Saving...';
   try{
    const out=await api('/api/reviews/'+pr+'/approve',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+reviewer},body:JSON.stringify({approved_indices:indices,draft_id:d.draft_id,publish:false})});
    form.querySelector('#reviewer').value='';
    msg.textContent='Saved '+out.approved_count+' approved finding'+(out.approved_count===1?'':'s')+' locally.';
    await queue(false);
-  }catch(err){msg.textContent=err.message}finally{save.disabled=false}
+  }catch(err){msg.textContent=err.message;msg.className='error'}finally{save.disabled=false}
  };
  }catch(e){if(current===version)box.textContent=e.message}
 }
@@ -132,6 +156,6 @@ async function metrics(){
  }
 }
 function refresh(){queue().catch(e=>el('detail').textContent=e.message);metrics().catch(e=>el('runInfo').textContent=e.message)}
-el('refresh').onclick=refresh;refresh();
+el('refresh').onclick=()=>{if(!document.querySelector('.chk:checked,#reviewer:valid')||confirm('Discard unsaved choices and refresh?'))refresh()};refresh();
 </script>
 </html>
