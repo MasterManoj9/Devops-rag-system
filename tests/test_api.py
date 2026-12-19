@@ -179,3 +179,27 @@ def test_private_import(client,monkeypatch):
     assert client.post("/api/import/5",json=dict(data,repo="example/test")).status_code == 409
     assert client.post(SAVE,json=dict(FORM,publish=True)).status_code == 403
     assert client.post("/api/import/6",json=data,headers={"Authorization":"Bearer invalid"}).status_code == 403
+
+
+def test_import_run_once(client, monkeypatch):
+    monkeypatch.setenv("WEB_ONLY", "1")
+    data = client.get(DRAFT).json()
+    data["run"] = dict(timestamp="2026-12-19T00:00:00Z", model="example", provider="ollama",
+                       latency_sec=2.1, reindexed_files=4, secret_hits=0)
+    for _ in range(2):
+        assert client.post("/api/import/5", json=data).status_code == 200
+    row, = client.get("/api/metrics").json()
+    assert row["pr_number"] == 5 and row["total_comments"] == 2
+
+
+def test_demo_keeps_signoff(client, monkeypatch):
+    monkeypatch.setenv("WEB_ONLY", "1")
+    assert client.post("/api/import/900001", json=client.get(DRAFT).json()).is_success
+    assert client.post("/api/reviews/900001/approve", json=FORM).is_success
+    before = client.get("/api/approvals").json()
+    assert before[0]["count"] == 1 and client.get("/api/metrics").json() == []
+    assert client.post("/api/demo/run", json={}).is_success
+    assert client.get("/api/metrics").json()[0]["provider"] == "demo"
+    assert client.get("/api/approvals").json() == before
+    del client.headers["Authorization"]
+    assert client.post("/api/demo/run", json={}).status_code == 401

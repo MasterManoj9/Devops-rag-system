@@ -27,8 +27,13 @@
 <div id="filters"><button aria-pressed="true" data-filter="all">All</button><button aria-pressed="false" data-filter="pending">Pending</button><button aria-pressed="false" data-filter="approved">Approved</button></div>
 <div id="queue"></div><p id="empty" hidden>No matching drafts. Try another search or filter.</p></aside>
 <section class="panel" id="detail">Loading...</section></div>
-<section class="panel" id="runs"><h2>Recent pipeline runs</h2><small id="runInfo"></small>
-<table><thead><tr><th>Local time</th><th>Pull request</th><th>Model</th><th>Status</th><th>Latency</th><th>Reindexed</th><th>Approved</th></tr></thead><tbody id="history"></tbody></table></section>
+<section class="panel" id="runs"><div class="row"><h2>Recent pipeline runs</h2><button id="demo" hidden>Run demo pipeline</button></div>
+<p id="demoNote" hidden>Replay checks on sample PR #900001. No AI call or GitHub update.</p>
+<div id="progress" role="status"></div><small id="runInfo"></small>
+<table><thead><tr><th>Local time</th><th>Pull request</th><th>Model</th><th>Status</th><th>Latency</th><th>Reindexed</th><th>Findings</th><th>Approved at run time</th></tr></thead><tbody id="history"></tbody></table></section>
+<section class="panel" id="approvals"><h2>Approval history</h2>
+<small>Signing off records a decision here. It does not rerun analysis.</small>
+<table><thead><tr><th>Local time</th><th>Pull request</th><th>Reviewer</th><th>Role</th><th>Kept findings</th></tr></thead><tbody id="decisions"></tbody></table></section>
 </main>
 <script src="/static/analysis.js"></script>
 <script>
@@ -54,7 +59,7 @@ async function api(url,opts){
  if(reading&&(r.status===401||r.status===403)){
   el('access').hidden=false;
   el('accessError').textContent=accessToken?'Invalid or expired token.':'';
-  el('queue').replaceChildren();el('history').replaceChildren();el('count').textContent='Locked';
+  el('queue').replaceChildren();el('history').replaceChildren();el('decisions').replaceChildren();el('detail').replaceChildren();el('demo').hidden=true;accessToken='';el('count').textContent='Locked';
   throw Error('Unlock the queue to continue.');
  }
  if(reading&&r.ok)el('access').hidden=true;
@@ -83,6 +88,7 @@ for(const b of el('filters').children)b.onclick=()=>{
 };
 async function queue(open=true){
  const items=await api('/api/reviews');
+ el('demo').hidden=el('demoNote').hidden=!items.some(i=>i.pr_number===900001&&!i.error);
  el('count').textContent=items.length+' drafts · '+items.filter(i=>!i.approved&&!i.error).length+' pending';
  el('queue').replaceChildren();
  for(const item of items){
@@ -165,8 +171,8 @@ async function show(pr){
   try{
    const out=await api('/api/reviews/'+pr+'/approve',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+reviewer},body:JSON.stringify({approved_indices:indices,draft_id:d.draft_id,publish:false})});
    form.querySelector('#reviewer').value='';
-   msg.textContent='Saved '+out.approved_count+' approved finding'+(out.approved_count===1?'':'s')+' locally.';
-   await queue(false);
+   msg.textContent='Saved '+out.approved_count+' approved finding'+(out.approved_count===1?'':'s')+' to the review desk.';
+   await Promise.all([queue(false),historyTables()]);
   }catch(err){msg.textContent=err.message;msg.className='error'}finally{save.disabled=false}
  };
  }catch(e){if(current===version)box.textContent=e.message}
@@ -176,11 +182,33 @@ async function metrics(){
  el('history').replaceChildren();el('runInfo').textContent=rows.length?'Latest '+rows.length+' runs · newest first':'No pipeline runs yet.';
  for(const r of rows){
   const tr=node('tr');
-  for(const value of [new Date(r.timestamp).toLocaleString(),(r.repo||'')+' #'+r.pr_number,r.model,r.status,r.latency_sec+'s',r.reindexed_files,r.approved_comments==null?'—':r.approved_comments+'/'+r.total_comments])tr.append(node('td',value));
+  for(const value of [new Date(r.timestamp).toLocaleString(),(r.repo||'')+' #'+r.pr_number,r.model,r.status,r.latency_sec+'s',r.reindexed_files,r.total_comments,r.approved_comments==null?'—':r.approved_comments+'/'+r.total_comments])tr.append(node('td',value));
   el('history').append(tr);
  }
 }
-function refresh(){queue().catch(e=>el('detail').textContent=e.message);metrics().catch(e=>el('runInfo').textContent=e.message)}
+async function decisions(){
+ const rows=await api('/api/approvals');
+ el('decisions').replaceChildren();
+ for(const r of rows){
+  const tr=node('tr');
+  for(const value of [new Date(r.timestamp).toLocaleString(),(r.repo||'')+' #'+r.pr_number,r.reviewer,r.role,r.count])tr.append(node('td',value));
+  el('decisions').append(tr);
+ }
+ if(!rows.length){const tr=node('tr');tr.append(node('td','No approvals yet'));el('decisions').append(tr);}
+}
+function historyTables(){return Promise.all([metrics(),decisions()]).catch(e=>el('runInfo').textContent=e.message)}
+el('demo').onclick=async()=>{
+ const button=el('demo'),status=el('progress');
+ button.disabled=true;
+ status.textContent='Checking sample draft and reviewer requirements...';
+ try{
+  const run=await api('/api/demo/run',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:'{}'});
+  await historyTables();
+  status.textContent='Demo complete. Findings checked: '+run.total_comments+'. '+(run.senior_required?'Senior sign-off required.':'Standard review.');
+ }catch(e){status.textContent=e.message}finally{button.disabled=false}
+};
+setInterval(()=>{if(accessToken&&!document.hidden)historyTables()},30000);
+function refresh(){queue().catch(e=>el('detail').textContent=e.message);historyTables()}
 el('refresh').onclick=()=>{if(!document.querySelector('.chk:checked,#reviewer:valid')||confirm('Discard unsaved choices and refresh?'))refresh()};refresh();
 </script>
 </html>

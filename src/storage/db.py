@@ -132,3 +132,13 @@ def mark_published(key, url):
 
 def export_enabled():
     return os.getenv("EXPORT_JSON", "0") == "1"
+
+
+def import_run(record):
+    """Retrying a draft transfer must not create another pipeline run."""
+    init_db()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT 1 FROM runs WHERE repo=? AND pr_number=? AND created_at=?",
+                            (record["repo"], record["pr_number"], record["timestamp"])).fetchone():
+            _run(conn, record)

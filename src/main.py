@@ -96,6 +96,11 @@ def run_pipeline(args):
         review["comments"] = findings + review["comments"]
         total = len(review["comments"])
         if args.ci:
+            review["run"] = {
+                "timestamp": db.now(), "model": model, "provider": provider,
+                "latency_sec": round(time.perf_counter() - start, 3),
+                "reindexed_files": changed, "secret_hits": hits,
+            }
             draft_path = db.ROOT / "reviews" / f"pr_{args.pr}_draft.json"
             draft_path.parent.mkdir(parents=True, exist_ok=True)
             import tempfile

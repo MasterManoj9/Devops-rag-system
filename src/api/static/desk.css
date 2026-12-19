@@ -38,3 +38,5 @@ select{border-radius:6px;padding:8px;background:#172336}
 .map div:nth-child(2) button{background:#16473e;border-color:#60e7bf}
 .error{color:#ffb5b5}
 @media(max-width:700px){.map{grid-template-columns:100%}.analysis{padding:12px}}
+
+#approvals{overflow:auto;margin-bottom:40px}#progress{color:#80e5cc;margin:8px 0}#demo{color:#80e5cc}

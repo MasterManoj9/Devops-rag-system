@@ -183,7 +183,46 @@ def readiness():
     return {"status": "ready"}
 
 
+@app.get("/api/approvals")
+def approval_history():
+    db.init_db()
+    with db.connect() as conn:
+        rows = conn.execute("""SELECT pr_number, repo, approved_by, role, created_at,
+                             approved_comments_json FROM approvals ORDER BY id DESC LIMIT 25""")
+        return [dict(pr_number=pr, repo=repo, reviewer=name, role=role, timestamp=stamp,
+                     count=len(json.loads(comments))) for pr, repo, name, role, stamp, comments in rows]
+
+
+@app.post("/api/demo/run")
+def run_demo(user: dict = Depends(require_reviewer)):
+    """Replay the sample finding checks without overwriting the signed draft."""
+    from time import perf_counter
+    start = perf_counter()
+    draft = get_review(900001)
+    comments = draft.get("comments", [])
+    risk = draft.get("impact", {})
+    if not comments or not risk.get("risk_level"):
+        raise HTTPException(422, "Demo draft needs findings and a risk level")
+    row = dict(timestamp=db.now(), repo=draft.get("repo"), pr_number=900001,
+               model="Demo replay", status="Sample checked", provider="demo",
+               total_comments=len(comments), approved_comments=None,
+               latency_sec=round(perf_counter()-start, 4), reindexed_files=0,
+               secret_hits=0, senior_required=senior_required(risk))
+    db.save_run(row)
+    return row
+
+
+class RunInfo(BaseModel):
+    timestamp: datetime
+    model: str = Field(max_length=160)
+    provider: str = Field(max_length=80)
+    latency_sec: float = Field(ge=0, allow_inf_nan=False)
+    reindexed_files: int = Field(ge=0)
+    secret_hits: int = Field(ge=0)
+
+
 class ImportDraft(BaseModel):
+    run: RunInfo | None = None
     repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     summary: str
     comments: list[dict]
@@ -198,7 +237,7 @@ def import_draft(number: int, draft: ImportDraft, user: dict = Depends(require_r
     require_senior(user)
     if os.getenv("WEB_ONLY") != "1" or number <= 0:
         raise HTTPException(404)
-    raw = draft.model_dump_json(exclude_none=True)
+    raw = draft.model_dump_json(exclude_none=True, exclude={"run"})
     if len(raw.encode()) > 2_000_000:
         raise HTTPException(413)
     with lock:
@@ -209,4 +248,9 @@ def import_draft(number: int, draft: ImportDraft, user: dict = Depends(require_r
         with NamedTemporaryFile("w",encoding="utf8",dir=REVIEWS_DIR,delete=False) as tmp:
             tmp.write(raw)
         os.replace(tmp.name,dest)
+        if draft.run:
+            record = draft.run.model_dump(mode="json")
+            record.update(repo=draft.repo, pr_number=number, status="draft",
+                          total_comments=len(draft.comments), approved_comments=None)
+            db.import_run(record)
     return {"imported": number}
