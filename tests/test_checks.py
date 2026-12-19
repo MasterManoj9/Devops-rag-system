@@ -85,3 +85,12 @@ def test_patch(tmp_path):
         apply(tmp_path, patch, "test-standard", digest)
     apply(tmp_path, patch, "test-senior", digest)
     assert "import os" in target.read_text() and "1  " not in target.read_text()
+
+
+def test_tool_allowlist():
+    import pytest
+    from src.checks.process import run
+    with pytest.raises(ValueError):
+        run(["git", "-C", ".", "push"])
+    with pytest.raises(ValueError):
+        run(["unknown-tool"])

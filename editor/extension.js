@@ -22,13 +22,15 @@ exports.activate = context => {
       const controller = new AbortController();
       const cancel = token.onCancellationRequested(()=>controller.abort());
       try {
-        const text = doc.getText(), offset = doc.offsetAt(pos), version = doc.version;
+        const text = doc.getText();
+        const offset = doc.offsetAt(pos);
+        const version = doc.version;
         const suggestion = await complete(workspace.getConfiguration('devopsRag').get('model','qwen3:8b'),
           doc.languageId,text.slice(Math.max(0,offset-3500),offset),text.slice(offset,offset+600),controller.signal);
         return !suggestion || token.isCancellationRequested || doc.version!==version ? [] :
           [new vscode.InlineCompletionItem(suggestion,new vscode.Range(pos,pos))];
       } catch(e) {
-        if (!token.isCancellationRequested) window.showErrorMessage('Check local Ollama and model availability. '+e.message);
+        if (!token.isCancellationRequested) window.showErrorMessage(`Check local Ollama and model availability. ${e.message}`);
         return [];
       } finally { cancel.dispose(); }
     }

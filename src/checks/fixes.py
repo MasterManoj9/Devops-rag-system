@@ -5,7 +5,7 @@ import ast
 import difflib
 import hashlib
 import os
-import subprocess
+from src.checks import process
 import sys
 from getpass import getpass
 from pathlib import Path
@@ -23,7 +23,7 @@ def propose(path, relative):
     ):
         return ""
     before = path.read_text(encoding="utf8")
-    result = subprocess.run(
+    result = process.run(
         [
             sys.executable,
             "-m",
@@ -66,8 +66,8 @@ def apply(root, patch, token, digest):
     if hashlib.sha256(patch).hexdigest() != digest:
         raise ValueError("Preview digest mismatch")
     cmd = ["git", "-C", str(root), "apply", "--whitespace=error"]
-    subprocess.run(cmd + ["--check", "-"], input=patch, check=True)
-    subprocess.run(cmd + ["-"], input=patch, check=True)
+    process.run(cmd + ["--check", "-"], input=patch, check=True)
+    process.run(cmd + ["-"], input=patch, check=True)
 
 
 if __name__ == "__main__":

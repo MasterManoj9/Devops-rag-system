@@ -8,11 +8,14 @@ function renderAnalysis(parent, review) {
  }
  const section=node('section',null,'analysis');
  const header=node('div',null,'row');
- const checks=evidence.checks||[],graph=evidence.architecture, deps=evidence.dependencies;
+ const checks=evidence.checks||[];
+ const graph=evidence.architecture;
+ const deps=evidence.dependencies;
  const passed=checks.filter(c=>c.status==='passed').length;
- header.append(node('h3','Review evidence'),node('small',checks.length?passed+' of '+checks.length+' checks passed':'Tests not requested'));
+ header.append(node('h3','Review evidence'),node('small',checks.length?`${passed} of ${checks.length} checks passed`:'Tests not requested'));
  section.append(header);
- const tabs=node('div',null,'tabs'),content=node('div');
+ const tabs=node('div',null,'tabs');
+ const content=node('div');
  section.append(tabs,content);
  const views={};
  function add(label){
@@ -31,38 +34,40 @@ function renderAnalysis(parent, review) {
  }
  const tests=add('Checks');
  for(const check of checks){
-  const detail=node('details'),summary=node('summary');
+  const detail=node('details');
+  const summary=node('summary');
   summary.append(node('span',check.name),badge(check.status==='passed'?'LOW':check.status==='failed'?'CRITICAL':'UNKNOWN'));
   summary.lastChild.textContent=check.status;
   detail.append(summary,node('pre',check.output||'No diagnostics returned.'));
   tests.append(detail);
   if(Number.isFinite(check.coverage)){
    const bar=node('progress');
-   bar.max=100;bar.value=check.coverage;bar.setAttribute('aria-label',check.name+' coverage');
-   tests.append(node('small',check.coverage+'% line coverage'),bar);
+   bar.max=100;bar.value=check.coverage;bar.setAttribute('aria-label',`${check.name} coverage`);
+   tests.append(node('small',`${check.coverage}% line coverage`),bar);
   }
  }
  if(!checks.length)tests.append(node('p','Use --checks with the Docker check image to run repository tests.'));
- tests.append(node('h4','Dependency advisories'),node('p',deps.status+' · '+deps.packages+' exact pins · '+deps.skipped+' unresolved entries'));
+ tests.append(node('h4','Dependency advisories'),node('p',`${deps.status} · ${deps.packages} exact pins · ${deps.skipped} unresolved entries`));
  const alerts=node('details');
- if(deps.findings.length){alerts.append(node('summary','View '+deps.findings.length+' advisories')); tests.append(alerts)}
+ if(deps.findings.length){alerts.append(node('summary',`View ${deps.findings.length} advisories`)); tests.append(alerts)}
  for(const finding of deps.findings){
-  const link=node('a',finding.package+' '+finding.version+' · '+finding.advisory);
-  link.href='https://osv.dev/vulnerability/'+encodeURIComponent(finding.advisory);
+  const link=node('a',`${finding.package} ${finding.version} · ${finding.advisory}`);
+  link.href=`https://osv.dev/vulnerability/${encodeURIComponent(finding.advisory)}`;
   link.target='_blank';link.rel='noopener';alerts.append(link,node('br'));
  }
  const modules=add('Architecture');
- modules.append(node('p',graph.edges.length+' imports · '+graph.cycles.length+' cycles · '+graph.violations.length+' policy violations'));
- for(const path of graph.cycles)modules.append(node('p','Cycle · '+path.join(' → '),'error'));
+ modules.append(node('p',`${graph.edges.length} imports · ${graph.cycles.length} cycles · ${graph.violations.length} policy violations`));
+ for(const path of graph.cycles)modules.append(node('p',`Cycle · ${path.join(' → ')}`,'error'));
  for(const [title,items] of [['Restricted imports',graph.violations],['Public API changes',graph.api_changes],['Code observations',graph.warnings]]){
   if(items.length){
    const group=node('details');
-   group.append(node('summary',title+' ('+items.length+')'));
-   for(const row of items)group.append(node('p',row.file+' · '+row.issue));
+   group.append(node('summary',`${title} (${items.length})`));
+   for(const row of items)group.append(node('p',`${row.file} · ${row.issue}`));
    modules.append(group);
   }
  }
- const choose=node('select'),diagram=node('div',null,'map');
+ const choose=node('select');
+ const diagram=node('div',null,'map');
  choose.setAttribute('aria-label','Select module');
  const names=[...new Set(graph.edges.flat())].sort();
  for(const name of names)choose.append(new Option(name,name));
@@ -95,12 +100,12 @@ function renderAnalysis(parent, review) {
   const save=node('button','Download patch');
   save.onclick=()=>{
     const link=node('a');
-    link.download='pr_'+review.pr_number+'.patch';
+    link.download=`pr_${review.pr_number}.patch`;
     link.href=URL.createObjectURL(new Blob([evidence.patch],{type:'text/plain'}));
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
   };
   patches.append(save);
  }
- section.append(node('small','PR revision '+evidence.head.slice(0,10)));
+ section.append(node('small',`PR revision ${evidence.head.slice(0,10)}`));
  parent.append(section);
 }

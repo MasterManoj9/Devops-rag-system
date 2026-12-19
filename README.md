@@ -6,6 +6,10 @@ Review GitHub pull requests against a local checkout. Tree-sitter extracts Pytho
 
 ![Review queue showing a critical Flask draft, affected files and suggested fixes](docs/dashboard.png)
 
+[Hosted review desk](https://review-desk-production-0177e002.up.railway.app) · [Access and deployment](docs/advanced.md#deployment)
+
+The hosted queue requires a reviewer token. It contains a labeled demo with illustrative results. Run analysis locally, inspect the draft and transfer it to the desk for approval. The hosted instance runs on a Railway trial and may become unavailable when credits expire.
+
 ## What can I check on a PR?
 
 [Extended review setup](docs/advanced.md) · [Phase notes](docs/verification.md) · [VS Code integration](editor/README.md)
@@ -42,7 +46,7 @@ flowchart LR
 
 - **Redux indexing** went from 34.31 s to 0.083 s on an unchanged checkout (130 files, 285 symbols, approximately 415× faster).
 - **Flask PR #6176** took 325.91 s initially and 47.21 s on repeat with local Qwen3 8B (6.9× faster, 85.5% less time).
-- **37 tests passed** locally, including role enforcement and HMAC-SHA256 webhook checks.
+- **38 tests passed** locally, including role enforcement and HMAC-SHA256 webhook checks.
 
 These small retrieval sets measure whether the right definition appears in the first five results. Review quality still requires human judgment.
 

@@ -1,6 +1,7 @@
 import json
+import re
 import os
-import subprocess
+from src.checks import process
 import tempfile
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def checkout(repo, commit, dest):
     import tarfile
 
     with tempfile.TemporaryFile() as buf:
-        subprocess.run(
+        process.run(
             ["git", "-C", str(repo), "archive", "--format=tar", commit],
             stdout=buf,
             check=True,
@@ -61,7 +62,9 @@ def inspect_pr(repo, slug, number, files, execute=False, online=False):
     response.raise_for_status()
     info = response.json()
     head, base = info["head"]["sha"], info["base"]["sha"]
-    subprocess.run(
+    if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)):
+        raise ValueError("Invalid PR revision")
+    process.run(
         [
             "git",
             "-C",

@@ -2,7 +2,7 @@
 
 import io
 import re
-import subprocess
+from src.checks import process
 import tarfile
 import uuid
 from pathlib import Path
@@ -79,11 +79,11 @@ def run_one(data, name, args):
         *args,
     ]
     try:
-        result = subprocess.run(
+        result = process.run(
             cmd,
             input=data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stdout=process.PIPE,
+            stderr=process.STDOUT,
             timeout=90,
         )
         log = result.stdout.decode(errors="replace")
@@ -103,8 +103,8 @@ def run_one(data, name, args):
             if coverage and args[0] in {"pytest", "node"}
             else None,
         )
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", label], capture_output=True, timeout=15)
+    except process.TimeoutExpired:
+        process.run(["docker", "rm", "-f", label], capture_output=True, timeout=15)
         return dict(name=name, status="timeout")
     except OSError:
         return dict(name=name, status="unavailable")

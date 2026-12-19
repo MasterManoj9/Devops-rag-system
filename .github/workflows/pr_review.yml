@@ -51,8 +51,8 @@ jobs:
       - name: Check private container and run suite
         run: |
           docker run -d --name desk -p 127.0.0.1:8010:8000 -e PRIVATE_DASHBOARD=1 review-desk
-          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://localhost:8010/healthz
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8010/api/reviews)" = "401"
+          curl --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8010/healthz || { docker logs desk; exit 1; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8010/api/reviews)" = "401"
           docker cp tests desk:/app/tests
           docker exec desk python -m pip check
           docker exec desk python -m pytest -q -p no:cacheprovider tests

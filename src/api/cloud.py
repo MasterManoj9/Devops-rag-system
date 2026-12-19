@@ -13,7 +13,7 @@ if __name__ == "__main__":
         os.setuid(user.pw_uid)
     uvicorn.run(
         "src.api.app:app",
-        host="0.0.0.0",
+        host="0.0.0.0",  # nosec B104 - Railway ingress requires a container-wide listener
         port=int(os.getenv("PORT", "8000")),
         forwarded_allow_ips="*",
     )
