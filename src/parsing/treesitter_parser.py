@@ -37,7 +37,7 @@ def extract_multilang_chunks(file_path: Path, repo_root: Path, *, calls=None) ->
             if fn is not None:
                 name = fn.child_by_field_name("attribute") or fn.child_by_field_name("property") or fn
                 if name.type in {"identifier", "property_identifier"}:
-                    calls.append((name.text.decode("utf-8", errors="replace"), node.start_point[0] + 1))
+                    calls.append(((name.text or b'').decode("utf-8", errors="replace"), node.start_point[0] + 1))
         value = node.child_by_field_name("value")
         arrow = (node.type == "variable_declarator" and value is not None
                  and value.type in {"arrow_function", "function_expression"})

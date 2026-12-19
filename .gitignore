@@ -8,3 +8,10 @@ data/*
 !data/.gitkeep
 .pytest_cache/
 config/phase7.env
+
+config/railway.env
+*.vsix
+.mypy_cache/
+.ruff_cache/
+.coverage
+node_modules/

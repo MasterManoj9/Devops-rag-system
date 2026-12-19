@@ -20,3 +20,21 @@ input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:#60e7bf;verti
 #detail form{border-top:1px solid #344459;padding-top:18px}#selection{margin:4px 0 12px}#sign{color:#ffce9a}#reviewer{flex:1}#save{background:#69e4c1;color:#072d27}#message{color:#7fe8ca;margin-top:12px}#message.error{color:#ffb6bf}
 #runs{overflow:auto;margin:24px auto 60px}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px;margin-top:12px}td,th{text-align:left;padding:12px;border-bottom:1px solid #2b3a4d}tr:hover{background:#192739}
 @media(max-width:799px){.layout{grid-template-columns:100%}.panel{padding:15px}.stats{gap:5px;padding:10px 4px}.stats small{font-size:12px}.links{gap:12px;font-size:13px}#queue{max-height:315px;overflow:auto}#save,#reviewer{width:100%;flex:auto}.finding{padding:10px;gap:6px}h1{font-size:26px}aside{min-width:0}}
+
+.analysis{padding:18px;border-radius:14px;background:#0c1523;margin:0 0 20px;border:1px solid #304054}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}
+.tabs button{padding:8px 12px;font-size:14px}
+.tabs [aria-pressed=true]{background:#87ead1;color:#0a2324}
+.view details{border-bottom:1px solid #253349;padding:10px 0;margin:0}
+.view summary .badge{float:right;text-transform:uppercase}
+.view h4{margin-bottom:6px;text-transform:capitalize}
+.view p{margin:6px 0 12px}
+.view{margin-bottom:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#070c13;padding:12px;font-size:13px}
+progress,select{display:block;width:100%;accent-color:#56d2af;margin:6px 0 14px}
+select{border-radius:6px;padding:8px;background:#172336}
+.map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.map button{display:block;width:100%;margin:8px 0;padding:8px;font:12px monospace;overflow-wrap:anywhere}
+.map div:nth-child(2) button{background:#16473e;border-color:#60e7bf}
+.error{color:#ffb5b5}
+@media(max-width:700px){.map{grid-template-columns:100%}.analysis{padding:12px}}

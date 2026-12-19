@@ -148,3 +148,32 @@ def test_legacy_migration(tmp_path):
     db.init_db()
     with db.connect() as conn:
         assert conn.execute("SELECT approved_by, identity_verified FROM approvals").fetchall() == [("Old", 0)]
+
+def test_private_queue(client,monkeypatch):
+    monkeypatch.setenv('PRIVATE_DASHBOARD','1')
+    assert client.get('/api/reviews').status_code==200
+    del client.headers['Authorization']
+    assert client.get('/healthz').status_code==200
+    for route in ('/api/reviews','/api/metrics',DRAFT):
+        assert client.get(route).status_code==401
+    assert client.get('/api/metrics',headers={'Authorization':'Bearer bad'}).status_code==403
+
+
+def test_architecture_publish_gate(client):
+    path=api.REVIEWS_DIR/'pr_6176_draft.json'
+    draft=json.loads(path.read_bytes())
+    draft['analysis']={'architecture':{'violations':[{'issue':'policy'}]}}
+    path.write_text(json.dumps(draft))
+    assert client.post(SAVE,json=FORM|{'publish':True,'repo':'pallets/flask'}).status_code==409
+    api.publish_pr_review.assert_not_called()
+
+
+def test_private_import(client,monkeypatch):
+    data = client.get(DRAFT).json()
+    assert client.post("/api/import/5",json=data).status_code == 404
+    monkeypatch.setenv("WEB_ONLY","1")
+    assert client.post("/api/import/5",json=data).status_code == 200
+    assert client.get("/api/reviews/5").json()["summary"] == "Test"
+    assert client.post("/api/import/5",json=dict(data,repo="example/test")).status_code == 409
+    assert client.post(SAVE,json=dict(FORM,publish=True)).status_code == 403
+    assert client.post("/api/import/6",json=data,headers={"Authorization":"Bearer invalid"}).status_code == 403

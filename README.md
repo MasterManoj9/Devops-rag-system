@@ -6,6 +6,33 @@ Review GitHub pull requests against a local checkout. Tree-sitter extracts Pytho
 
 ![Review queue showing a critical Flask draft, affected files and suggested fixes](docs/dashboard.png)
 
+## What can I check on a PR?
+
+[Extended review setup](docs/advanced.md) · [Phase notes](docs/verification.md) · [VS Code integration](editor/README.md)
+
+After [local setup](#run-locally), build the isolated test image and choose the options you need.
+
+    docker build -t devops-rag-checks:1 checks
+    python -m src.main --repo OWNER/REPO --pr 123 --ci --checks --agents --audit
+
+Use trusted projects. The audit sends dependency names and versions to OSV. Open the draft to see test failures, line coverage, maintainability and dependency alerts. Select **Architecture** to trace imports and API changes. **Specialists** shows five model assessments. A **Fix preview** appears when safe Ruff edits are available. A senior reviewer must confirm application.
+
+~~~mermaid
+flowchart LR
+    A[GitHub PR] --> B[Base and head snapshots]
+    A --> C[Repository search]
+    B --> D[Import policy and API changes]
+    B --> E[Isolated checks and optional OSV audit]
+    C --> F[Review agents]
+    D --> F
+    E --> F
+    F --> G[Draft and evidence]
+    G --> H[Human approval]
+    H --> I[Optional GitHub comment]
+~~~
+
+![Check results on an older PR showing two failures and 87% line coverage](docs/evidence.png)
+
 ## Results at a glance
 
 | Evaluation | Dense Hit@5 / MRR@5 | Hybrid Hit@5 / MRR@5 |
@@ -15,7 +42,7 @@ Review GitHub pull requests against a local checkout. Tree-sitter extracts Pytho
 
 - **Redux indexing** went from 34.31 s to 0.083 s on an unchanged checkout (130 files, 285 symbols, approximately 415× faster).
 - **Flask PR #6176** took 325.91 s initially and 47.21 s on repeat with local Qwen3 8B (6.9× faster, 85.5% less time).
-- **30 tests passed** on Windows and Docker, including role enforcement and HMAC-SHA256 webhook checks.
+- **37 tests passed** locally, including role enforcement and HMAC-SHA256 webhook checks.
 
 These small retrieval sets measure whether the right definition appears in the first five results. Review quality still requires human judgment.
 

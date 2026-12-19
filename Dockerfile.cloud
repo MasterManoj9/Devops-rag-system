@@ -1,0 +1,12 @@
+FROM python:3.11-slim AS base
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN useradd --create-home reviewer && mkdir data && chown reviewer data
+COPY requirements-dashboard.txt .
+RUN pip install --timeout 120 --no-cache-dir -r requirements-dashboard.txt
+
+COPY config/config.py config/
+COPY src/ src/
+ENV WEB_ONLY=1 PRIVATE_DASHBOARD=1
+EXPOSE 8000
+CMD ["python", "-m", "src.api.cloud"]

@@ -1,0 +1,4 @@
+{
+  "build": {"builder":"DOCKERFILE","dockerfilePath":"Dockerfile.cloud"},
+  "deploy": {"healthcheckPath":"/healthz","healthcheckTimeout":240,"restartPolicyType":"ON_FAILURE","numReplicas":1}
+}

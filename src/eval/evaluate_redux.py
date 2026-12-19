@@ -27,7 +27,7 @@ if __name__ == "__main__":
     out = Path("data/index-redux")
     if not root.is_dir():
         raise SystemExit("Clone reduxjs/redux first")
-    report = {}
+    report: dict[str, dict] = {}
     for label in ("first", "repeat"):
         start = perf_counter()
         changed, count = sync_incremental_index(root, extract_multilang_chunks, index_dir=out)
@@ -40,7 +40,7 @@ if __name__ == "__main__":
             target = (f"src/{file}.ts", symbol)
             if target not in targets:
                 raise ValueError(target)
-            hits = method(query, k=5, index_dir=out)
+            hits = method(query, k=5, index_dir=str(out))
             ranks.append(next((i for i, r in enumerate(hits, 1)
                                if (r["file_path"], r["symbol"]) == target), 0))
         report[method.__name__] = dict(ranks=ranks, hit_at_5=sum(bool(i) for i in ranks)/len(ranks),

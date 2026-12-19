@@ -56,7 +56,8 @@ def hybrid_search(
         ranked = sorted(matches, key=lambda i: -scores[i])
         sparse = [rows[i] for i in ranked[:candidates]]
 
-    items, fused = {}, {}
+    items = {}
+    fused: dict[tuple, float] = {}
     for ranking in (dense, sparse):
         seen = set()
         for rank, row in enumerate(ranking, 1):
@@ -78,6 +79,6 @@ def hybrid_search(
             dense_order.get(key, len(dense)) if key[1].casefold() == identifier else 0,
             -fused[key]))
     else:
-        order = sorted(fused, key=fused.get, reverse=True)
+        order = sorted(fused, key=fused.__getitem__, reverse=True)
     return [{**items[key], "rrf_score": round(fused[key], 5)}
             for key in order[:k]]

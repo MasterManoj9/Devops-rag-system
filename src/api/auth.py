@@ -9,7 +9,7 @@ import secrets
 import time
 
 from fastapi import Header, HTTPException
-from config import config  # loads local config.env
+from config import config as config  # load server environment before validating tokens
 
 
 def sign(user, seconds=28800):
@@ -57,4 +57,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
     parser.add_argument("role", choices=["senior", "reviewer"])
-    print(sign(vars(parser.parse_args())))
+    parser.add_argument("--cloud", action="store_true")
+    args = parser.parse_args()
+    if args.cloud:
+        from dotenv import dotenv_values
+        key = dotenv_values("config/railway.env").get("REVIEWER_SIGNING_KEY")
+        if not key:
+            parser.error("Missing cloud signing key in config/railway.env")
+        os.environ["REVIEWER_SIGNING_KEY"] = key
+    print(sign(dict(name=args.name, role=args.role)))

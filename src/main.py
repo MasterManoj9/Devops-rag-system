@@ -27,6 +27,8 @@ def main():
     parser.add_argument("--model", default="qwen3:8b", help="Local Ollama model name")
     parser.add_argument("--publish", action="store_true", help="Post approved review to GitHub")
     parser.add_argument("--ci", action="store_true", help="Non-interactive mode (saves draft without prompting)")
+    for option in ("checks","audit","agents","architecture"):
+        parser.add_argument("--"+option, action="store_true", help="Enable "+option+" analysis")
     args = parser.parse_args()
 
     if args.ci and args.publish:
@@ -60,7 +62,35 @@ def run_pipeline(args):
         contexts = build_pr_context(pr_files, index_dir=index)
         release_embedding_worker()
         impact = score_pr_impact(contexts)
-        review = generate_pr_review(contexts, model_name=model, impact=impact)
+        def enabled(name):
+            return getattr(args, name, False) or os.getenv("REVIEW_"+name.upper())=="1"
+
+        evidence = None
+        if any(enabled(key) for key in ("checks","audit","agents","architecture")):
+            from src.checks.pipeline import inspect_pr
+            evidence = inspect_pr(repo_dir,args.repo,args.pr,pr_files,enabled("checks"),enabled("audit"))
+            graph = evidence["architecture"]
+            if graph["violations"] or graph["cycles"] or graph["api_changes"]:
+                impact["require_manual_approval"] = True
+        if enabled("agents"):
+            from src.review.agents import coordinate
+            review = coordinate(contexts,model,impact,evidence)
+        else:
+            review = generate_pr_review(contexts, model_name=model, impact=impact)
+        review.pop("analysis",None)
+        if evidence is not None:
+            review["analysis"] = evidence
+            print("Architecture:", len(graph["violations"]), "violations,",len(graph["cycles"]), "cycles")
+            print("Checks:", [(c["name"],c["status"]) for c in evidence["checks"]])
+            patch_path = db.ROOT / "reviews" / f"pr_{args.pr}.patch"
+            if not evidence["patch"]:
+                patch_path.unlink(missing_ok=True)
+            else:
+                patch_path.parent.mkdir(parents=True,exist_ok=True)
+                patch_path.write_bytes(evidence["patch"].encode("utf8"))
+                print("Preview fixes:", patch_path)
+            if graph["violations"] and args.publish:
+                raise ValueError("Restricted imports block publishing")
         review["repo"] = args.repo
         review["impact"] = impact
         review["comments"] = findings + review["comments"]

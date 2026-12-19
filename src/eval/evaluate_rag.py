@@ -56,7 +56,7 @@ if __name__ == "__main__":
     from src.rag.hybrid_search import hybrid_search
     rows = json.loads(Path("data/index/metadata.json").read_text(encoding="utf-8"))
     targets = {(r["symbol"], r["file_path"]) for r in rows}
-    report = {"k": 5}
+    report: dict[str, object] = {"k": 5}
     for name, cases in (("development", GOLDEN_SET), ("holdout", HOLDOUT_SET)):
         missing = [s for _, s, f in cases if (s, "src/flask/" + f) not in targets]
         if missing:

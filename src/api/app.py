@@ -31,6 +31,12 @@ lock = Lock()
 
 @app.middleware("http")
 async def browser_guard(request: Request, call_next):
+    if (request.method in ("GET", "HEAD") and request.url.path.startswith("/api/")
+            and os.getenv("PRIVATE_DASHBOARD") == "1"):
+        try:
+            require_reviewer(request.headers.get("authorization"))
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, exc.status_code)
     if request.method == "POST":
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
@@ -125,7 +131,11 @@ def approve_review(pr_number: int, payload: ApprovalPayload, user: dict = Depend
         if senior:
             require_senior(user)
         repo = draft.get("repo")
+        if payload.publish and os.getenv("WEB_ONLY") == "1":
+            raise HTTPException(403,"Publishing disabled on hosted dashboard")
         if payload.publish:
+            if draft.get("analysis",{}).get("architecture",{}).get("violations"):
+                raise HTTPException(409,"Restricted imports block publishing")
             if not payload.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", payload.repo) or payload.repo != repo:
                 raise HTTPException(400, "Repository must match the draft")
             token = os.getenv("DASHBOARD_PUBLISH_TOKEN")
@@ -153,6 +163,8 @@ def approve_review(pr_number: int, payload: ApprovalPayload, user: dict = Depend
         if payload.publish:
             try:
                 response = publish_pr_review(repo, pr_number, result, dry_run=False, confirmed=True)
+                if not response:
+                    raise ValueError("Missing GitHub response")
                 url = response["html_url"]
                 db.mark_published(key, url)
             except (requests.RequestException, RuntimeError, KeyError, TypeError, ValueError):
@@ -163,3 +175,37 @@ def approve_review(pr_number: int, payload: ApprovalPayload, user: dict = Depend
 @app.get("/api/metrics")
 def get_metrics():
     return db.recent_runs()
+
+
+@app.get("/healthz")
+def readiness():
+    db.init_db()
+    return {"status": "ready"}
+
+
+class ImportDraft(BaseModel):
+    repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
+    summary: str
+    comments: list[dict]
+    impact: dict
+    analysis: dict | None = None
+    agents: list[dict] = Field(default_factory=list)
+
+
+@app.post("/api/import/{number}")
+def import_draft(number: int, draft: ImportDraft, user: dict = Depends(require_reviewer)):
+    require_senior(user)
+    if os.getenv("WEB_ONLY") != "1" or number <= 0:
+        raise HTTPException(404)
+    raw = draft.model_dump_json(exclude_none=True)
+    if len(raw.encode()) > 2_000_000:
+        raise HTTPException(413)
+    with lock:
+        REVIEWS_DIR.mkdir(parents=True,exist_ok=True)
+        dest = REVIEWS_DIR / f"pr_{number}_draft.json"
+        if dest.exists() and get_review(number)["repo"] != draft.repo:
+            raise HTTPException(409,"PR number already used by another repository")
+        with NamedTemporaryFile("w",encoding="utf8",dir=REVIEWS_DIR,delete=False) as tmp:
+            tmp.write(raw)
+        os.replace(tmp.name,dest)
+    return {"imported": number}

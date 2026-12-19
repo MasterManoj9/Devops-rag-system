@@ -17,7 +17,7 @@ def build_and_save_index(chunks: list[dict], index_dir: str = "data/index",
     if texts:
         fresh = np.asarray(embedding_model().encode(texts, normalize_embeddings=True,
                                                   batch_size=8), dtype="float32")
-        vectors = fresh if not offset else np.concatenate((retained, fresh))
+        vectors = fresh if retained is None or not offset else np.concatenate((retained, fresh))
     if vectors is None:
         vectors = np.empty((0, 768), dtype="float32")
 

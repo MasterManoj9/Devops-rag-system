@@ -1,0 +1,4 @@
+[
+  {"from":"src/parsing/*","deny":"src/api/*"},
+  {"from":"src/storage/*","deny":"src/review/*"}
+]

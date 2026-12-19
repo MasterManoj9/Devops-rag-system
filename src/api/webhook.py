@@ -56,6 +56,8 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
             raise ValueError()
     except (KeyError, TypeError, ValueError):
         raise HTTPException(400, "Invalid pull request payload")
+    if os.getenv("WEB_ONLY") == "1":
+        raise HTTPException(503,"Send webhook to the analysis worker")
     delivery = hashlib.sha256(body).hexdigest()
     db.init_db()
     with db.connect() as conn:

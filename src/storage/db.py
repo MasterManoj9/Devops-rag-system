@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+from threading import Lock
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +26,6 @@ def connect():
         conn.close()
 
 
-from threading import Lock
 
 _init_lock = Lock()
 

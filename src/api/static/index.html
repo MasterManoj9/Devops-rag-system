@@ -16,6 +16,12 @@
 <li>Save locally. This records your decision in SQLite. Publishing to GitHub is a separate action.</li>
 </ol><a href="https://github.com/MasterManoj9/Devops-rag-system#readme" target="_blank" rel="noopener">Setup and token instructions &#8599;</a></dialog>
 <main class="wrap">
+<form id="access" hidden class="panel">
+<h2>Private review queue</h2>
+<p>Enter a reviewer token to read drafts and history. Reload the page to sign out.</p>
+<input id="accessToken" autocomplete="off" type="password" placeholder="Reviewer token" aria-label="Access token" required>
+<button>Unlock queue</button><p id="accessError" role="alert"></p>
+</form>
 <header class="row"><div><h1>Approval queue</h1><span id="count">Loading drafts...</span></div><button id="refresh">&#8635; Refresh</button></header>
 <div class="layout"><aside><input id="search" type="search" aria-label="Search pull requests" placeholder="Search repository or PR number">
 <div id="filters"><button aria-pressed="true" data-filter="all">All</button><button aria-pressed="false" data-filter="pending">Pending</button><button aria-pressed="false" data-filter="approved">Approved</button></div>
@@ -24,6 +30,7 @@
 <section class="panel" id="runs"><h2>Recent pipeline runs</h2><small id="runInfo"></small>
 <table><thead><tr><th>Local time</th><th>Pull request</th><th>Model</th><th>Status</th><th>Latency</th><th>Reindexed</th><th>Approved</th></tr></thead><tbody id="history"></tbody></table></section>
 </main>
+<script src="/static/analysis.js"></script>
 <script>
 const el=id=>document.getElementById(id);
 function node(tag,text,cls){
@@ -32,8 +39,25 @@ function node(tag,text,cls){
  if(cls)n.className=cls;
  return n;
 }
+let accessToken='';
+el('access').onsubmit=e=>{
+ e.preventDefault();
+ accessToken=el('accessToken').value.trim();
+ el('accessToken').value='';
+ el('accessError').textContent='';
+ refresh();
+};
 async function api(url,opts){
+ const reading=!opts;
+ if(reading&&accessToken)opts={headers:{Authorization:'Bearer '+accessToken}};
  const r=await fetch(url,opts),data=await r.json();
+ if(reading&&(r.status===401||r.status===403)){
+  el('access').hidden=false;
+  el('accessError').textContent=accessToken?'Invalid or expired token.':'';
+  el('queue').replaceChildren();el('history').replaceChildren();el('count').textContent='Locked';
+  throw Error('Unlock the queue to continue.');
+ }
+ if(reading&&r.ok)el('access').hidden=true;
  if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Please check your inputs.');
  return data;
 }
@@ -99,9 +123,10 @@ async function show(pr){
  }
  box.append(stats);
  const risk=node('details');
- risk.append(node('summary',senior?'Senior sign-off required':'Standard review'),node('p','Risk measures potential impact. Each dependent file adds 2 points, each call adds 0.5 (up to 50 calls), and each critical file adds 5. Senior review starts at 15 points.'));
+ risk.append(node('summary',senior?'Senior sign-off required':'Standard review'),node('p','Risk measures potential impact. Each dependent file adds 2 points, each call adds 0.5 (up to 50 calls), and each critical file adds 5. Senior review starts at 15 points or when architecture checks flag a change.'));
  if(impact.critical_files_touched?.length)risk.append(node('code',impact.critical_files_touched.join(', ')));
  box.append(risk);
+ renderAnalysis(box,d);
  const heading=node('div',null,'row');
  heading.append(node('h3','Choose findings to keep'));
  const toggle=node('button','Select all');

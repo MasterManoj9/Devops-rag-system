@@ -53,7 +53,7 @@ def sync_incremental_index(repo_root: Path, parse_fn,
         else:
             del graph[symbol]
     for name in changed:
-        calls = []
+        calls: list[tuple[str, int]] = []
         kwargs = {"calls": calls} if parse_fn is extract_multilang_chunks else {}
         merged.extend(parse_fn(repo_root / name, repo_root, **kwargs))
         for symbol, line in calls:

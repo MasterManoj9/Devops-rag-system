@@ -1,0 +1,21 @@
+{
+  "name":"devops-rag-review",
+  "displayName":"DevOps RAG",
+  "description":"Request local Ollama inline completions and open the review queue.",
+  "publisher":"MasterManoj9",
+  "version":"1.0.0",
+  "repository":{"type":"git","url":"https://github.com/MasterManoj9/Devops-rag-system.git"},
+  "engines":{"vscode":"^1.90.0"},
+  "main":"./extension.js",
+  "activationEvents":["onLanguage:python","onLanguage:typescript","onLanguage:javascript","onLanguage:typescriptreact"],
+  "capabilities":{"untrustedWorkspaces":{"supported":false}},
+  "contributes":{
+    "commands":[
+      {"command":"devopsRag.suggest","title":"DevOps RAG: Suggest Inline Completion"},
+      {"command":"devopsRag.queue","title":"DevOps RAG: Open Review Queue"}
+    ],
+    "configuration":{"title":"DevOps RAG","properties":{
+      "devopsRag.model":{"type":"string","default":"qwen3:8b","scope":"application","description":"Local Ollama model for explicit requests."}
+    }}
+  }
+}
